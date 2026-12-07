@@ -18,7 +18,8 @@ export type GaslessTransferResult
 const MAX_SUBMIT_ATTEMPTS = 4
 const MINED_TIMEOUT_MS = 2 * 60_000
 const MAX_INCLUSION_READS = 8
-const INCLUSION_READ_INTERVAL_MS = 2_000
+const MAX_FINALIZED_READS = 3
+const READ_INTERVAL_MS = 2_000
 
 const logger = useLogger('polygon-gasless')
 const { gasless } = polygonUsdtConfig
@@ -130,18 +131,17 @@ export async function relayGaslessTransfer(
 
   const version: TransferVersion = { request: signed.request, authHash: signed.authHash }
   const client = createRpcClient(rpcUrl)
-  try {
-    for (let read = 1; read <= MAX_INCLUSION_READS; read++) {
-      const confirmation = await confirmOnChain(client, pins, { ...version, versions: [version] }, { txHash: txHash ?? undefined })
-      if (confirmation.status === 'executed' && confirmation.txHash && confirmation.blockNumber !== null)
-        return { status: 'executed', hash: confirmation.txHash, blockNumber: Number(confirmation.blockNumber) }
-      if (confirmation.status !== 'pending')
-        break
-      await sleep(INCLUSION_READ_INTERVAL_MS)
-    }
-  }
-  catch (error) {
-    logger.error('Failed to confirm gasless transfer on-chain', error, { id: signed.id, txHash })
+  for (let read = 1; read <= MAX_INCLUSION_READS; read++) {
+    const confirmation = await confirmOnChain(client, pins, { ...version, versions: [version] }, { txHash: txHash ?? undefined })
+      .catch((error) => {
+        logger.error('Failed to confirm gasless transfer on-chain', error, { id: signed.id, txHash, read })
+        return null
+      })
+    if (confirmation?.status === 'executed' && confirmation.txHash && confirmation.blockNumber !== null)
+      return { status: 'executed', hash: confirmation.txHash, blockNumber: Number(confirmation.blockNumber) }
+    if (confirmation && confirmation.status !== 'pending' && confirmation.status !== 'unresolved')
+      break
+    await sleep(READ_INTERVAL_MS)
   }
   return { status: 'unclear' }
 }
@@ -152,10 +152,16 @@ export async function confirmFinalizedGaslessTransfer(rpcUrl: string, version: T
     logger.error('Gasless relay does not report the transfer', error, { id })
     return null
   })
-  return confirmOnChain(
-    createRpcClient(rpcUrl),
-    pins,
-    { ...version, versions: [version] },
-    { txHash: txHash ?? undefined, blockTag: 'finalized' },
-  )
+  const client = createRpcClient(rpcUrl)
+  for (let read = 1; ; read++) {
+    try {
+      return await confirmOnChain(client, pins, { ...version, versions: [version] }, { txHash: txHash ?? undefined, blockTag: 'finalized' })
+    }
+    catch (error) {
+      if (read >= MAX_FINALIZED_READS)
+        throw error
+      logger.error('Failed to read the finalized gasless transfer outcome', error, { id, read })
+      await sleep(READ_INTERVAL_MS)
+    }
+  }
 }

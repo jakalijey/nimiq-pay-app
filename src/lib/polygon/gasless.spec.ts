@@ -241,6 +241,16 @@ describe('polygon gasless transfers', () => {
   })
 
   it.each([
+    ['fails a read', () => mocks.confirmOnChain.mockRejectedValueOnce(new Error('rate limited'))],
+    ['cannot place the transfer yet', () => mocks.confirmOnChain.mockResolvedValueOnce({ status: 'unresolved', reason: 'no_history', txHash: null, blockNumber: null, executedTransfer: null })],
+  ])('keeps reading the chain when the RPC node %s', async (_case, arrange) => {
+    arrange()
+    mocks.confirmOnChain.mockResolvedValueOnce({ status: 'executed', txHash, blockNumber: 90_000_000n, executedTransfer: version })
+
+    await expect(relayGaslessTransfer(rpcUrl, signed, quote)).resolves.toMatchObject({ status: 'executed', hash: txHash })
+  })
+
+  it.each([
     ['never shows the execution', () => mocks.confirmOnChain.mockResolvedValue({ status: 'pending', txHash: null, blockNumber: null, executedTransfer: null })],
     ['shows another payment at the nonce', () => mocks.confirmOnChain.mockResolvedValue({ status: 'other_payment_executed', txHash, blockNumber: 90_000_000n, executedTransfer: null })],
     ['cannot be read', () => mocks.confirmOnChain.mockRejectedValue(new Error('rpc unavailable'))],
@@ -263,6 +273,22 @@ describe('polygon gasless transfers', () => {
       { ...version, versions: [version] },
       { txHash, blockTag: 'finalized' },
     )
+  })
+
+  it('reads the finalized block again after a failed read', async () => {
+    const confirmation = { status: 'expired', txHash: null, blockNumber: null, executedTransfer: null }
+    mocks.relay.getRequest.mockResolvedValue({ txHash: null })
+    mocks.confirmOnChain.mockRejectedValueOnce(new Error('rate limited')).mockResolvedValueOnce(confirmation)
+
+    await expect(confirmFinalizedGaslessTransfer(rpcUrl, version)).resolves.toBe(confirmation)
+  })
+
+  it('gives up on the finalized block after three failed reads', async () => {
+    mocks.relay.getRequest.mockResolvedValue({ txHash: null })
+    mocks.confirmOnChain.mockRejectedValue(new Error('finalized block unavailable'))
+
+    await expect(confirmFinalizedGaslessTransfer(rpcUrl, version)).rejects.toThrow('finalized block unavailable')
+    expect(mocks.confirmOnChain).toHaveBeenCalledTimes(3)
   })
 
   it('reads a recorded version at the finalized block when the relay does not know it', async () => {
