@@ -325,11 +325,8 @@ describe('paymentPreview', () => {
       totalDebit: 120_440_000,
       maxSendable: 496_000_000,
       expiresAt: Date.now() + 20_000,
-      gasLimit: '123000',
-      gasPrice: '456000000',
-      relay: {
-        url: 'https://relay.example',
-      },
+      relay: '0x6465e47837DB340D8Ac465E2F58cD6c08b275965',
+      quoteId: 'quote-1',
     })
     usePrice.mockImplementation((amount: number, options?: { fiatCurrency?: string }) => ({
       getFiatPrice: vi.fn(async () => {}),
@@ -459,11 +456,8 @@ describe('paymentPreview', () => {
       totalDebit: 120_440_000,
       maxSendable: 496_000_000,
       expiresAt: Date.now() + 20_000,
-      gasLimit: '123000',
-      gasPrice: '456000000',
-      relay: {
-        url: 'https://relay.example',
-      },
+      relay: '0x6465e47837DB340D8Ac465E2F58cD6c08b275965',
+      quoteId: 'quote-1',
     })
 
     const wrapper = await mountComponent()
@@ -498,11 +492,8 @@ describe('paymentPreview', () => {
       totalDebit: 120_440_000,
       maxSendable: 496_000_000,
       expiresAt: Date.now() + 20_000,
-      gasLimit: '123000',
-      gasPrice: '456000000',
-      relay: {
-        url: 'https://relay.example',
-      },
+      relay: '0x6465e47837DB340D8Ac465E2F58cD6c08b275965',
+      quoteId: 'quote-1',
     })
     refreshTransferQuote.mockRejectedValue(rpcTimeoutError)
 
